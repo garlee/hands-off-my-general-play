@@ -64,6 +64,8 @@ html,body{height:100%;overflow:hidden;background:var(--lacquer);color:var(--pape
 #cine{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:var(--lacquer)}
 #cine[hidden]{display:none}
 #cine img{width:100%;height:100%;object-fit:cover;object-position:50% 38%;display:block;animation:push 7s linear both}
+#cine video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 38%;opacity:0}
+#cine video.on{opacity:1;transition:opacity .2s}
 #cine p{position:absolute;left:16px;right:16px;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 14px);text-align:center;font-weight:800;font-size:18px;line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000}
 #cine p b{display:block;font:400 26px/1.25 var(--brush);color:var(--gold)}
 @keyframes push{from{transform:scale(1)}to{transform:scale(1.07)}}
@@ -140,7 +142,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 <div id="stage">
   <canvas id="gl" aria-label="3D game view"></canvas>
   <canvas id="fx" aria-hidden="true"></canvas>
-  <div id="cine" hidden><img id="cineImg" alt=""><p id="cineCap"></p></div>
+  <div id="cine" hidden><img id="cineImg" alt=""><video id="cineVid" muted playsinline disablepictureinpicture></video><p id="cineCap"></p></div>
 
   <div id="hud" hidden>
     <div class="hudrow">
@@ -1434,9 +1436,14 @@ function pickup(it){
 
 /* ================= cutscene pictures: shown over the 3D scene; a picture that is missing or still loading leaves the 3D shot in view ================= */
 const CINE={}; for(const n of ['drama','sofa','enough','home-gar','home-victoria','home-both']){ const im=new Image(); im.onload=()=>{ CINE[n]=im.src; }; im.src='cutscenes/'+n+'.jpg'; }
+// the same shots as short silent clips; until a clip is loaded and really playing, its still picture stays in view
+const CLIP={}; (async()=>{ for(const n of ['drama','sofa','enough','home-gar','home-victoria','home-both']){ try{ const r=await fetch('cutscenes/'+n+'.mp4'); if(r.ok) CLIP[n]=URL.createObjectURL(new Blob([await r.blob()],{type:'video/mp4'})); }catch(e){} } })();
+$('cineVid').addEventListener('playing',()=>$('cineVid').classList.add('on'));
 let cineOn=null;
 function cine(n,line){
-  if(n===cineOn) return; cineOn=n; const src=n&&CINE[n]; $('cine').hidden=!src; if(!src) return; $('cineImg').style.objectPosition=n==='enough'?'50% 68%':'';
+  if(n===cineOn) return; cineOn=n; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
+  $('cineImg').style.objectPosition=v.style.objectPosition=n==='enough'?'50% 68%':'';
+  if(CLIP[n]){ v.src=CLIP[n]; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
   const im=$('cineImg'); im.src=src; im.style.animation='none'; void im.offsetWidth; im.style.animation='';
   const c=$('cineCap'); c.textContent=''; if(line){ const b=document.createElement('b'); b.textContent=line[0]; c.append(b,line[1]); }
 }
