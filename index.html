@@ -1131,7 +1131,10 @@ const LN={"rival":{"t1":[["将军!","General Gar!"],["将军好帅!","So handsom
 const tier=()=>level>=7?4:level>=5?3:level>=3?2:1;
 const rivalLine=()=>{ const t=tier(); return pick(LN.rival['t'+(Math.random()<.62?t:1+((Math.random()*t)|0))]); };
 const heroLine=()=>{ const t=Math.min(3,tier()); return pick(LN.hero['t'+(Math.random()<.55?t:1+((Math.random()*t)|0))]); };
-const L_OUCH=LN.rival.ouch, L_CRY=LN.rival.cry, L_CLING=LN.rival.cling, L_PULL=LN.hero.pull, L_NAG=LN.hero.nag, L_RIDER=LN.rider.idle, L_RIDER_GIFT=LN.rider.gift, L_RIDER_LOVE=LN.rider.love;
+const L_OUCH=LN.rival.ouch, L_CRY=LN.rival.cry, L_CLING=LN.rival.cling, L_PULL=LN.hero.pull, L_NAG=LN.hero.nag, L_RIDER=LN.rider.idle, L_RIDER_GIFT=LN.rider.gift, L_RIDER_LOVE=LN.rider.love.concat(LN.rider.idle);
+// Gar never repeats himself soon: he picks between the two lines he has gone longest without saying
+const riderSaid=new Map(); let riderSaidN=0;
+function riderSay(pool){ const old=pool.map(l=>[riderSaid.get(l)||0,Math.random(),l]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]), l=old[(Math.random()*Math.min(2,old.length))|0][2]; if(say(riderE,l,'rider')) riderSaid.set(l,++riderSaidN); return l; }
 
 function cfg(n){ return {
   dur: 44+Math.min(n-1,4)*4,
@@ -1311,9 +1314,9 @@ function music(){
 let voices=[];
 function loadVoices(){ try{ voices=window.speechSynthesis.getVoices()||[]; }catch(e){} }
 if('speechSynthesis' in window){ loadVoices(); try{ window.speechSynthesis.onvoiceschanged=loadVoices; }catch(e){} }
-function speak(pair,who,ent){
+function speak(pair,who,ent,lang){
   if(!voiceOn||!soundOn) return;
-  if(voiceBuf&&AC){ const V=window.VOICES.clips, zf=Math.random()<.5, list=V[who+'|'+(zf?'zh':'en')+'|'+pair[0]]||V[who+'|'+(zf?'en':'zh')+'|'+pair[0]]; if(!list) return;
+  if(voiceBuf&&AC){ const V=window.VOICES.clips, zf=lang?lang==='zh':Math.random()<.5, list=V[who+'|'+(zf?'zh':'en')+'|'+pair[0]]||V[who+'|'+(zf?'en':'zh')+'|'+pair[0]]; if(!list) return;
     const c=pick(list); try{ const src=AC.createBufferSource(), g=AC.createGain(); src.buffer=voiceBuf; src.playbackRate.value=who==='rival'?rand(.97,1.09):who==='boss'?.94:1; g.gain.value=who==='rival'?.75:who==='hero'?1.1:1;
       let node=g; if(AC.createStereoPanner&&ent){ const pn=AC.createStereoPanner(), sp=scr(ent.x,1.5,ent.z); pn.pan.value=clamp((sp.x/W-.5)*1.4,-.8,.8); g.connect(pn); node=pn; }
       src.connect(g); node.connect(voiceBus); src.start(0,Math.max(0,c[0]-.03),c[1]+.09); if(who==='hero') heroTalk=c[1]; else if(who==='rider') riderTalk=c[1]; }catch(e){} return; }
@@ -1327,10 +1330,10 @@ function speak(pair,who,ent){
 }
 let voicePrimed=false;
 function primeVoice(){ if(voicePrimed||!('speechSynthesis' in window)) return; voicePrimed=true; try{ const u=new SpeechSynthesisUtterance(' '); u.volume=0; window.speechSynthesis.speak(u); loadVoices(); }catch(e){} }
-function say(ent,pair,who){
+function say(ent,pair,who,lang){
   const lim=who==='rival'?2:1; let n=0; for(const b of bubbles) if(b.who===who) n++;
   if(n>=lim) return false;
-  bubbles.push({ent,zh:pair[0],en:pair[1],who,t:0,life:who==='rival'?1.5:1.9}); speak(pair,who,ent); return true;
+  bubbles.push({ent,zh:pair[0],en:pair[1],who,t:0,life:who==='rival'?1.5:1.9}); speak(pair,who,ent,lang); return true;
 }
 
 /* ================= spawning ================= */
@@ -1438,12 +1441,24 @@ function pickup(it){
 const CINE={}; for(const n of ['drama','sofa','enough','home-gar','home-victoria','home-both']){ const im=new Image(); im.onload=()=>{ CINE[n]=im.src; }; im.src='cutscenes/'+n+'.jpg'; }
 // the same shots as short silent clips; until a clip is loaded and really playing, its still picture stays in view
 const CLIP={}; (async()=>{ for(const n of ['drama','sofa','enough','home-gar','home-victoria','home-both']){ try{ const r=await fetch('cutscenes/'+n+'.mp4'); if(r.ok) CLIP[n]=URL.createObjectURL(new Blob([await r.blob()],{type:'video/mp4'})); }catch(e){} } })();
-$('cineVid').addEventListener('playing',()=>$('cineVid').classList.add('on'));
+$('cineVid').addEventListener('playing',()=>{ $('cineVid').classList.add('on'); if(cineSay) cineSay(true); });
+// lip-synced clips: one per line and language, loaded shortly before they are needed. The video is silent; the matching voice line starts 'lead' ms into it.
+const TALK={}, TALK_LEAD={sofa:1500,'home-gar':250,'home-victoria':250}; let cineSay=null;
+function loadTalk(shot,k){
+  if(TALK[shot]&&TALK[shot].url) URL.revokeObjectURL(TALK[shot].url);
+  const lang=Math.random()<.5?'zh':'en', t=TALK[shot]={k,lang,url:null,dur:0};
+  fetch('cutscenes/say/'+shot+'-'+k+'-'+lang+'.mp4').then(r=>r.ok?r.blob():null).then(b=>{ if(!b||TALK[shot]!==t) return; const v=document.createElement('video'), u=URL.createObjectURL(new Blob([b],{type:'video/mp4'}));
+    v.preload='metadata'; v.muted=true; v.onloadedmetadata=()=>{ if(TALK[shot]===t&&isFinite(v.duration)){ t.dur=v.duration; t.url=u; } }; v.onerror=()=>URL.revokeObjectURL(u); v.src=u; }).catch(()=>{});
+}
+loadTalk('sofa',0);
+const talkReady=(shot,k)=>{ const t=TALK[shot]; return t&&t.k===k&&t.url?t:null; };
 let cineOn=null;
-function cine(n,line){
-  if(n===cineOn) return; cineOn=n; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
+function cine(n,line,talk,speakLine){
+  if(n===cineOn) return; cineOn=n; cineSay=null; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
   $('cineImg').style.objectPosition=v.style.objectPosition=n==='enough'?'50% 68%':'';
-  if(CLIP[n]){ v.src=CLIP[n]; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
+  if(talk){ const lead=TALK_LEAD[n]; let done=false; const go=ms=>{ if(!done){ done=true; setTimeout(()=>{ if(cineOn===n) speakLine(talk.lang); },ms); } };
+    cineSay=()=>go(Math.max(0,lead-v.currentTime*1000)); setTimeout(()=>go(Math.max(0,lead-600)),600); }                    // if the clip will not play, the line is still heard
+  const clip=talk?talk.url:CLIP[n]; if(clip){ v.src=clip; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
   const im=$('cineImg'); im.src=src; im.style.animation='none'; void im.offsetWidth; im.style.animation='';
   const c=$('cineCap'); c.textContent=''; if(line){ const b=document.createElement('b'); b.textContent=line[0]; c.append(b,line[1]); }
 }
@@ -1457,7 +1472,7 @@ function clearEntities(){
   parts.length=0; texts.length=0; bubbles.length=0; waves.length=0;
 }
 function startLevel(n,fresh){
-  level=n; CFG=cfg(n); const th=THEMES[(n-1)%THEMES.length];
+  level=n; CFG=cfg(n); for(const s of ['home-gar','home-victoria']) loadTalk(s,(n-1)%LN.rider.ride.length); const th=THEMES[(n-1)%THEMES.length];
   if(th!==theme||!segs['1'].length) buildEnv(th);
   applyWeather(); clearEntities(); mounted=false; fin=null; bossDone=false; cine(null); ring.visible=true; heroBlob.visible=true; dbgCam=null;
   if(fresh){ levelStartScore=score; levelStartRoar=roarCharge; } else { score=levelStartScore; roarCharge=levelStartRoar; }
@@ -1470,7 +1485,7 @@ function startLevel(n,fresh){
   hud(true);
 }
 function finishLevel(){
-  state='finale'; sfx.clear(); fin={t:0,v:(level-1)%3,k:(level-1)%LN.rider.ride.length,x0:player.x,z0:player.z,s:player.x>=hx?1:-1,said:0}; $('hud').hidden=true; joy.active=false; hintT=0; $('hint').classList.add('off');
+  state='finale'; sfx.clear(); fin={t:0,v:(level-1)%3,k:(level-1)%LN.rider.ride.length,x0:player.x,z0:player.z,s:player.x>=hx?1:-1,said:0}; { const k=fin.k, g=CINE['home-gar']&&talkReady('home-gar',k), v=CINE['home-victoria']&&talkReady('home-victoria',k); fin.g=g; fin.vt=v; fin.t1=g?1+Math.max(2.1,g.dur):3.1; fin.t2=fin.t1+(v?Math.max(1.9,v.dur):1.9); } $('hud').hidden=true; joy.active=false; hintT=0; $('hint').classList.add('off');
   for(const r of rivals) if(r.state!=='fly'&&r.state!=='down'){ r.hp=0; r.state='fly'; r.t=0; r.vx=Math.sign(r.x||1)*rand(4,7); r.vz=rand(-2,2); r.vy=rand(5,7); r.spin=rand(-8,8); r.mesh.material=RMATS.dizzy; }
   for(const gf of gifts) if(gf.state==='air') swatGift(gf,true);
   const hearts=attention>=80?3:attention>=45?2:1, bonus=level*300+Math.round(attention)*8;
@@ -1485,12 +1500,12 @@ function finishLevel(){
 function endFinale(){ if(state!=='finale') return; cine(null); state='clear'; mounted=true; dbgCam=null; showPanel('p-clear'); }
 function finale(dt){ const T=(fin.t+=dt), s=fin.s, mx=hx+s*1.05, mz=.45;
   if(T<1){ const u=T/1; player.x=lerp(fin.x0,mx,u); player.z=lerp(fin.z0,mz,u); player.yaw=Math.atan2(mx-fin.x0,mz-fin.z0+.001); player.ph+=dt*13; }
-  if(fin.said===0&&T>.3){ fin.said=1; say(riderE,LN.rider.ride[fin.k],'rider'); lookYaw=s*2.3; lookHold=2.4; lookT=6; }
-  if(fin.said===1&&T>3.1){ fin.said=2; say(player,LN.hero.ride[fin.k],'hero'); sfx.kiss(); for(let i=0;i<10;i++) parts.push({k:'heart',x:hx+rand(-.4,.4),y:2.6,z:.25,vx:rand(-1.2,1.2),vy:rand(1,2.6),vz:rand(-.6,.6),t:0,life:1.3,size:.3,col:pick(['#ff7fb5','#ff5f9a','#ffd0e0'])}); }
+  if(fin.said===0&&T>.3){ fin.said=1; if(!fin.g) say(riderE,LN.rider.ride[fin.k],'rider'); lookYaw=s*2.3; lookHold=2.4; lookT=6; }
+  if(fin.said===1&&T>fin.t1){ fin.said=2; if(!fin.vt) say(player,LN.hero.ride[fin.k],'hero'); sfx.kiss(); for(let i=0;i<10;i++) parts.push({k:'heart',x:hx+rand(-.4,.4),y:2.6,z:.25,vx:rand(-1.2,1.2),vy:rand(1,2.6),vz:rand(-.6,.6),t:0,life:1.3,size:.3,col:pick(['#ff7fb5','#ff5f9a','#ffd0e0'])}); }
   dbgCam=fin.v===0?[hx+s*4.3,1.75,.5+T*.25, hx,1.75,-.2]:fin.v===1?[hx+s*(1.7-T*.12),1.4,4.9, hx,2.05,-.2]:[hx+s*1.3,2.0+T*.32,-4.7-T*.3, hx,2.0,4];
   if(T>4.4){ lookYaw=0; lookHold=1; lookT=1; dbgCam=[hx+s*(1.15-(T-4.4)*.05),2.62,1.75-(T-4.4)*.04, hx,2.45,.2]; }      // every ride home ends on their faces
-  if(T>5&&(CINE['home-both']||!CINE['home-victoria'])) cine('home-both'); else if(T>3.1) cine('home-victoria',LN.hero.ride[fin.k]); else if(T>1) cine('home-gar',LN.rider.ride[fin.k]);
-  if(T>6.8) endFinale(); }
+  if(T>fin.t2&&(CINE['home-both']||!CINE['home-victoria'])) cine('home-both'); else if(T>fin.t1) cine('home-victoria',LN.hero.ride[fin.k],fin.vt,l=>say(player,LN.hero.ride[fin.k],'hero',l)); else if(T>1) cine('home-gar',LN.rider.ride[fin.k],fin.g,l=>say(riderE,LN.rider.ride[fin.k],'rider',l));
+  if(T>fin.t2+1.8) endFinale(); }
 const BOSSES=[['Madam Alex','亚历克斯夫人'],['Madam Leslie','莱斯利夫人']], bossName=()=>BOSSES[Math.max(0,level-4)%2];   // the two matchmakers take turns, street by street
 function failLevel(){
   state='fail'; sfx.fail(); say(riderE,LN.rider.fail[0],'rider'); saveBest();
@@ -1558,9 +1573,9 @@ const INTRO=[
   {zh:'她看不下去了',name:'Victoria',tag:'She knows exactly how this episode should end.',line:1,dur:4.6,cam:t=>[.98-t*.05,RY+1.27,.6-t*.03, .3,RY+1.1,-.6]},
   {zh:'将军是我的',name:'Hands Off My General',tag:'Tonight she steps into the story.',line:2,dur:3.3,cam:t=>[.1-Math.min(t,3)*.03,RY+1.3,.2+Math.min(t,3)*.72, 0,RY+1.3,2.94]}];
 let introI=-1, introT=0;
-function introShot(i){ introI=i; introT=0; cine(['drama','sofa','enough'][i]); const s=INTRO[i]; $('inZh').textContent=s.zh; $('inName').textContent=s.name; $('inTag').textContent=s.tag; const c=$('intro').querySelector('.card'); c.style.animation='none'; void c.offsetWidth; c.style.animation='';
+function introShot(i){ introI=i; introT=0; const tk=i===1&&CINE.sofa&&talkReady('sofa',0), ownLine=['别碰我的将军!','Hands off my General!']; cine(['drama','sofa','enough'][i],null,tk,l=>say(roomE,ownLine,'hero',l)); const s=INTRO[i]; $('inZh').textContent=s.zh; $('inName').textContent=s.name; $('inTag').textContent=s.tag; const c=$('intro').querySelector('.card'); c.style.animation='none'; void c.offsetWidth; c.style.animation='';
   { const pr=LN.narr.intro[s.line]; let n=0; const go=()=>{ if(state!=='intro'||introI!==i) return; if(voiceBuf&&AC) speak(pr,'narr'); else if(n++<8) setTimeout(go,250); }; go(); } if(i===0) sfx.clear();
-  if(i===1) setTimeout(()=>{ if(state==='intro'&&introI===1) say(roomE,['别碰我的将军!','Hands off my General!'],'hero'); },1500);
+  if(i===1&&!tk) setTimeout(()=>{ if(state==='intro'&&introI===1) say(roomE,ownLine,'hero'); },1500);
   if(i!==1){ let k=0; for(const r of rivals.slice()) killRival(r); for(const t of ['maiden','dancer','noble','runner']){ const r=spawnRival(t,k%2?1:-1,5+k*1.2); if(r){ r.born=1; r.x=r.side*(2.4+k*.5); } k++; } } }
 function startIntro(){ if(!roomG) buildRoom(); roomView=true; state='intro'; showPanel(null); CFG=cfg(1); level=1; clearEntities(); player.x=1.9; player.z=-2.2; player.yaw=0; player.vx=player.vz=0; lookYaw=0; lookHold=6; lookT=6; $('intro').hidden=false; introShot(0); }
 function endIntro(){ if(state!=='intro') return; roomView=false; $('intro').hidden=true; dbgCam=null; introI=-1; try{ window.speechSynthesis&&window.speechSynthesis.cancel(); }catch(e){} startLevel(1,true); }
@@ -1687,7 +1702,7 @@ function update(dt,playing){
     if(nCl>0) attention-=nCl*CFG.drain*dt; else attention=Math.min(100,attention+2.2*dt);
     if(nCl>0&&Math.random()<dt*2.5){ const r=pick(rivals.filter(r=>r.state==='cling')); if(r) parts.push({k:'heart',x:r.x,y:1.9,z:r.z,vx:-r.x*.5,vy:1.2,vz:0,t:0,life:1,size:.26,col:'#ff5f9a'}); }
     if(attention<40&&clock-nagT>4.5){ if(say(player,pick(L_NAG),'hero')){ nagT=clock; heroLineT=clock; } }
-    if(clock-riderLineT>7&&nCl===0&&distractT<=0){ riderLineT=clock+rand(0,4); say(riderE,pick(attention>=90?L_RIDER_LOVE:L_RIDER),'rider'); }
+    if(clock-riderLineT>7&&nCl===0&&distractT<=0){ riderLineT=clock+rand(0,4); riderSay(attention>=90?L_RIDER_LOVE:L_RIDER); }
     comboT-=dt; if(comboT<=0) combo=0;
     timeLeft-=dt;
     if(hintT>0){ hintT-=dt; if(hintT<=0) $('hint').classList.add('off'); }
@@ -1788,7 +1803,7 @@ function update(dt,playing){
         if(playing){ const dmg=gf.kind==='dudou'?12:gf.kind==='hongbao'?7:gf.kind==='cake'?7:6; attention-=dmg; breakCombo(); distractT=1.6; riderShock=1.1; distractSide=gf.side; sfx.gift();
           texts.push({x:hx,y:3.2,z:0,t:0,txt:'-'+dmg+' ♥',col:'#ff8fa8'});
           for(let k=0;k<5;k++) parts.push({k:'heart',x:gf.x,y:2.6,z:0,vx:rand(-1,1)+gf.side,vy:rand(.8,2),vz:rand(-.5,.5),t:0,life:.9,size:.24,col:'#ff5f9a'});
-          if(Math.random()<.5) say(riderE,gf.kind==='dudou'?LN.rider.dudou[0]:pick(L_RIDER_GIFT),'rider'); } }
+          if(Math.random()<.5) riderSay(gf.kind==='dudou'?LN.rider.dudou:L_RIDER_GIFT); } }
     } else { gf.x+=gf.vx*dt; gf.y+=gf.vy*dt; gf.z+=gf.vz*dt-V*dt*(gf.y<=.1?1:0); gf.vy-=16*dt; if(gf.y<.1){ gf.y=.1; gf.vy=0; gf.vx*=.9; }
       if(gf.t>1.4){ scene.remove(gf.m); gifts.splice(i,1); continue; } }
     gf.m.position.set(gf.x,gf.y,gf.z); gf.m.rotation.x+=dt*7; gf.m.rotation.z+=dt*4;
@@ -1974,7 +1989,7 @@ resize(); syncToggles(); CFG=cfg(1); bestLine();
   catch(e){ console.error(e); showPanel('p-error'); return; }
   loadClips(); sb.disabled=false; bestLine(); camera.position.copy(camPos); update(.016,false); last=performance.now(); ready=true; requestAnimationFrame(frame); })();
 
-window.__g={get ready(){return ready;},get quality(){return quality;},get mus(){return mus.i;},get feel(){ return {combo,mult:comboMult(),chains:chainCount,dashHits,dashN,slowmo:+slowmo.toFixed(2),dashT:player.dashT}; },set combo(v){ combo=v; comboT=6; },giveDash(){ dashN=2; },dash(){ doDash(); },get legs(){ return ['thighL','thighR','shinL','footL'].map(k=>[hero.b[k].rotation.y,hero.b[k].rotation.z].map(v=>+v.toFixed(2))); },get segs(){ const o=[]; for(const k of ['-1','1']) for(const q of segs[k]) if(q.kind) o.push([+k,q.kind.trim(),+q.g.position.z.toFixed(1),q.len]); return o; },get ryaw(){return riderP.yaw;},get fint(){return fin?fin.t:-1;},get trk(){ return {want:trk.want,playing:!!trk.src,fail:trk.fail}; },get expr(){ return [hero.head&&Array.from(hero.head.morphTargetInfluences),riderP.head&&Array.from(riderP.head.morphTargetInfluences)]; },get state(){return state;},fail(){ failLevel(); },get audio(){ return {ac:AC?AC.state:'none',silent:silentEl?!silentEl.paused:null,soundOn,voiceOn,mus:!!musBus}; },finish(){ finishLevel(); },lookBack(){ lookYaw=2.4; lookHold=9; lookT=9; },look(y){ lookYaw=y; lookHold=9; lookT=9; },get voice(){ return !!voiceBuf; },initAudio,say,cam(a){ dbgCam=a; },get tris(){ return {hero:hero.tris+' ('+hero.mesh.geometry.userData.parts+')',horse:horse.tris+' ('+horse.mesh.geometry.userData.parts+')',rider:riderP.tris+' ('+riderP.mesh.geometry.userData.parts+')',maidenParts:rivalGeo.maiden.base.userData.parts,rivals:Object.keys(rivalGeo).map(k=>k+':'+rivalGeo[k].base.userData.tris).join(' ')}; },get state(){return state;},get level(){return level;},get attention(){return attention;},get score(){return score;},rivals,start(n){ score=0; roarCharge=0; startLevel(n||1,true); },setRoar(v){ roarCharge=v; },spawnItem,spawnRival,keys,player,gifts,items,step(n,dt){ for(let i=0;i<n;i++){ if(state==='play') update(dt||.033,true); else update(dt||.033,false); } hud(); },get info(){ return {calls:renderer.info.render.calls,tris:renderer.info.render.triangles,timeLeft,shoved,roar:roarCharge}; }};
+window.__g={get ready(){return ready;},get voiceReady(){return !!voiceBuf;},riderSay(p){ for(let i=bubbles.length;i--;) if(bubbles[i].who==='rider') bubbles.splice(i,1); return riderSay({love:L_RIDER_LOVE,idle:L_RIDER,gift:L_RIDER_GIFT}[p])[1]; },talkReady(k){ return !!(talkReady('home-gar',k)&&talkReady('home-victoria',k)); },get quality(){return quality;},get mus(){return mus.i;},get feel(){ return {combo,mult:comboMult(),chains:chainCount,dashHits,dashN,slowmo:+slowmo.toFixed(2),dashT:player.dashT}; },set combo(v){ combo=v; comboT=6; },giveDash(){ dashN=2; },dash(){ doDash(); },get legs(){ return ['thighL','thighR','shinL','footL'].map(k=>[hero.b[k].rotation.y,hero.b[k].rotation.z].map(v=>+v.toFixed(2))); },get segs(){ const o=[]; for(const k of ['-1','1']) for(const q of segs[k]) if(q.kind) o.push([+k,q.kind.trim(),+q.g.position.z.toFixed(1),q.len]); return o; },get ryaw(){return riderP.yaw;},get fint(){return fin?fin.t:-1;},get trk(){ return {want:trk.want,playing:!!trk.src,fail:trk.fail}; },get expr(){ return [hero.head&&Array.from(hero.head.morphTargetInfluences),riderP.head&&Array.from(riderP.head.morphTargetInfluences)]; },get state(){return state;},fail(){ failLevel(); },get audio(){ return {ac:AC?AC.state:'none',silent:silentEl?!silentEl.paused:null,soundOn,voiceOn,mus:!!musBus}; },finish(){ finishLevel(); },lookBack(){ lookYaw=2.4; lookHold=9; lookT=9; },look(y){ lookYaw=y; lookHold=9; lookT=9; },get voice(){ return !!voiceBuf; },initAudio,say,cam(a){ dbgCam=a; },get tris(){ return {hero:hero.tris+' ('+hero.mesh.geometry.userData.parts+')',horse:horse.tris+' ('+horse.mesh.geometry.userData.parts+')',rider:riderP.tris+' ('+riderP.mesh.geometry.userData.parts+')',maidenParts:rivalGeo.maiden.base.userData.parts,rivals:Object.keys(rivalGeo).map(k=>k+':'+rivalGeo[k].base.userData.tris).join(' ')}; },get state(){return state;},get level(){return level;},get attention(){return attention;},get score(){return score;},rivals,start(n){ score=0; roarCharge=0; startLevel(n||1,true); },setRoar(v){ roarCharge=v; },spawnItem,spawnRival,keys,player,gifts,items,step(n,dt){ for(let i=0;i<n;i++){ if(state==='play') update(dt||.033,true); else update(dt||.033,false); } hud(); },get info(){ return {calls:renderer.info.render.calls,tris:renderer.info.render.triangles,timeLeft,shoved,roar:roarCharge}; }};
 })();
 </script>
 </body>
