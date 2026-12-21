@@ -61,6 +61,7 @@ html,body{height:100%;overflow:hidden;background:var(--lacquer);color:var(--pape
 #intro .card{width:min(430px,100%);text-align:center;display:flex;flex-direction:column;gap:6px;animation:rise .5s ease-out}
 #intro h2{font-size:clamp(32px,9vw,44px)}
 #intro #skipBtn{pointer-events:auto;flex:none}
+@media (min-aspect-ratio:1/1){#intro{align-items:flex-start}#intro .card{text-align:left;width:min(340px,34vw)}}  /* wide screens: the title stays clear of the face in the middle */
 #cine{position:absolute;inset:0;overflow:hidden;pointer-events:none;background:var(--lacquer)}
 #cine[hidden]{display:none}
 #cine img{width:100%;height:100%;object-fit:cover;object-position:50% 38%;display:block;animation:push 7s linear both}
@@ -1456,7 +1457,7 @@ const talkReady=(shot,k)=>{ const t=TALK[shot]; return t&&t.k===k&&t.url?t:null;
 let cineOn=null;
 function cine(n,line,talk,speakLine){
   if(n===cineOn) return; cineOn=n; cineSay=null; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
-  $('cineImg').style.objectPosition=v.style.objectPosition=({enough:'50% 68%','home-both':'62% 2%',mount:'62% 2%'})[n]||'';
+  $('cineImg').style.objectPosition=v.style.objectPosition=({sofa:'50% 42%',enough:'50% 78%','home-both':'62% 2%',mount:'62% 2%'})[n]||'';
   if(talk){ const lead=TALK_LEAD[n]; let done=false; const go=ms=>{ if(!done){ done=true; setTimeout(()=>{ if(cineOn===n) speakLine(talk.lang); },ms); } };
     cineSay=()=>go(Math.max(0,lead-v.currentTime*1000)); setTimeout(()=>go(Math.max(0,lead-600)),600); }                    // if the clip will not play, the line is still heard
   const clip=talk?talk.url:CLIP[n]; if(clip){ v.src=clip; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
