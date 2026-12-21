@@ -1455,7 +1455,7 @@ const talkReady=(shot,k)=>{ const t=TALK[shot]; return t&&t.k===k&&t.url?t:null;
 let cineOn=null;
 function cine(n,line,talk,speakLine){
   if(n===cineOn) return; cineOn=n; cineSay=null; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
-  $('cineImg').style.objectPosition=v.style.objectPosition=n==='enough'?'50% 68%':'';
+  $('cineImg').style.objectPosition=v.style.objectPosition=({enough:'50% 68%','home-both':'62% 2%'})[n]||'';
   if(talk){ const lead=TALK_LEAD[n]; let done=false; const go=ms=>{ if(!done){ done=true; setTimeout(()=>{ if(cineOn===n) speakLine(talk.lang); },ms); } };
     cineSay=()=>go(Math.max(0,lead-v.currentTime*1000)); setTimeout(()=>go(Math.max(0,lead-600)),600); }                    // if the clip will not play, the line is still heard
   const clip=talk?talk.url:CLIP[n]; if(clip){ v.src=clip; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
