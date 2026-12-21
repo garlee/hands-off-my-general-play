@@ -1442,7 +1442,7 @@ function pickup(it){
 
 /* ================= cutscene pictures: shown over the 3D scene; a picture that is missing or still loading leaves the 3D shot in view ================= */
 // wide screens get the filmed scenes in cutscenes/wide, phones the ones in cutscenes/tall; shots not listed use the square close-ups
-const SCENES={wide:['drama','sofa','enough','arrive','ride'],tall:['drama','sofa','enough']}, shape=innerWidth>innerHeight?'wide':'tall', filmed=n=>SCENES[shape].includes(n), cut=n=>'cutscenes/'+(filmed(n)?shape+'/':'')+n;
+const SCENES={wide:['drama','sofa','enough','arrive','ride'],tall:['drama','sofa','enough','arrive','ride']}, shape=innerWidth>innerHeight?'wide':'tall', filmed=n=>SCENES[shape].includes(n), cut=n=>'cutscenes/'+(filmed(n)?shape+'/':'')+n;
 const SHOTS=['drama','sofa','enough','arrive','home-gar','mount','home-victoria','ride','home-both'].filter(n=>(n!=='arrive'&&n!=='ride')||filmed(n));   // these two exist only as filmed scenes
 const CINE={}; for(const n of SHOTS){ const im=new Image(); im.onload=()=>{ CINE[n]=im.src; }; im.src=cut(n)+'.jpg'; }
 // the same shots as short silent clips; until a clip is loaded and really playing, its still picture stays in view
