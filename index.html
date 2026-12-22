@@ -1446,7 +1446,7 @@ const SCENES={wide:['drama','sofa','enough','arrive','ride'],tall:['drama','sofa
 const SHOTS=['drama','sofa','enough','arrive','home-gar','mount','home-victoria','ride','home-both'].filter(n=>(n!=='arrive'&&n!=='ride')||filmed(n));   // these two exist only as filmed scenes
 const CINE={}; for(const n of SHOTS){ const im=new Image(); im.onload=()=>{ CINE[n]=im.src; }; im.src=cut(n)+'.jpg'; }
 // the same shots as short silent clips; until a clip is loaded and really playing, its still picture stays in view
-const CLIP={}; (async()=>{ for(const n of SHOTS){ try{ const r=await fetch(cut(n)+'.mp4'); if(r.ok) CLIP[n]=URL.createObjectURL(new Blob([await r.blob()],{type:'video/mp4'})); }catch(e){} } })();
+const CLIP={}; (async()=>{ for(const n of SHOTS){ try{ const r=await fetch(cut(n)+'.mp4'); if(r.ok){ CLIP[n]=URL.createObjectURL(new Blob([await r.blob()],{type:'video/mp4'})); if(cineWait===n) playClip(CLIP[n]); } }catch(e){} } })();   // a clip that lands while its shot is already up starts right away, so a slow connection never leaves the still frozen
 $('cineVid').addEventListener('playing',()=>{ $('cineVid').classList.add('on'); if(cineSay) cineSay(true); });
 // lip-synced clips: one per line and language, loaded shortly before they are needed. The video is silent; the matching voice line starts 'lead' ms into it.
 const TALK={}, TALK_LEAD={sofa:1500,'home-gar':250,'home-victoria':250}; let cineSay=null;
@@ -1459,13 +1459,14 @@ function loadTalk(shot,k){
 }
 if(!filmed('sofa')) loadTalk('sofa',0);
 const talkReady=(shot,k)=>{ const t=TALK[shot]; return t&&t.k===k&&t.url?t:null; };
-let cineOn=null;
+let cineOn=null, cineWait=null;
+function playClip(clip){ cineWait=null; const v=$('cineVid'); v.src=clip; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
 function cine(n,line,talk,speakLine){
-  if(n===cineOn) return; cineOn=n; cineSay=null; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
+  if(n===cineOn) return; cineOn=n; cineSay=null; cineWait=null; const src=n&&CINE[n], v=$('cineVid'); v.pause(); v.classList.remove('on'); $('cine').hidden=!src; if(!src) return;
   $('cineImg').style.objectPosition=v.style.objectPosition=(filmed(n)?{}:{sofa:'50% 42%',enough:'50% 78%','home-both':'62% 2%',mount:'62% 2%'})[n]||'';
   if(talk){ const lead=TALK_LEAD[n]; let done=false; const go=ms=>{ if(!done){ done=true; setTimeout(()=>{ if(cineOn===n) speakLine(talk.lang); },ms); } };
     cineSay=()=>go(Math.max(0,lead-v.currentTime*1000)); setTimeout(()=>go(Math.max(0,lead-600)),600); }                    // if the clip will not play, the line is still heard
-  const clip=talk?talk.url:CLIP[n]; if(clip){ v.src=clip; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{}); }
+  const clip=talk?talk.url:CLIP[n]; if(clip) playClip(clip); else if(!talk) cineWait=n;
   const im=$('cineImg'); im.src=src; im.style.animation='none'; void im.offsetWidth; im.style.animation='';
   const c=$('cineCap'); c.textContent=''; if(line){ const b=document.createElement('b'); b.textContent=line[0]; c.append(b,line[1]); }
 }
@@ -1975,7 +1976,7 @@ function setQuality(q,auto){
 }
 
 /* ================= loop ================= */
-let last=performance.now();
+let last=performance.now(); const cineEl=$('cine');
 function frame(now){
   const real=(now-last)/1000; let dt=Math.min(.05,real); last=now;
   if(state!=='pause'){
@@ -1984,7 +1985,7 @@ function frame(now){
   }
   skyLanterns(state==='pause'?0:dt);
   music();
-  if(roomView&&roomG) renderRoomFrame(); else if(post&&quality==='cine') renderPost(); else { renderer.setRenderTarget(null); renderer.render(scene,camera); }
+  if(cineEl.hidden){ if(roomView&&roomG) renderRoomFrame(); else if(post&&quality==='cine') renderPost(); else { renderer.setRenderTarget(null); renderer.render(scene,camera); } }   // a cutscene picture covers the whole screen: skip the 3D frame under it, so phones keep the clip smooth
   drawFx(state==='pause'?0:dt);
   // a device that cannot hold about 28 frames a second steps down: cinematic, then standard, then low. Gaps over 1 s are a hidden tab, not a slow device
   if(quality!=='low'&&state==='play'&&!navigator.webdriver&&real<1){ playT+=real; if(playT>1.5){ slowN++; slowT+=real; if(slowN>=45){ if(slowT/slowN>.036){ setQuality(quality==='cine'?'std':'low',false); playT=0; } slowN=0; slowT=0; } } }
