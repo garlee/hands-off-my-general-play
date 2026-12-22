@@ -1584,7 +1584,7 @@ const INTRO=[
   {zh:'她看不下去了',name:'Victoria',tag:'She knows exactly how this episode should end.',line:1,dur:4.6,cam:t=>[.98-t*.05,RY+1.27,.6-t*.03, .3,RY+1.1,-.6]},
   {zh:'将军是我的',name:'Hands Off My General',tag:'Tonight she steps into the story.',line:2,dur:3.3,cam:t=>[.1-Math.min(t,3)*.03,RY+1.3,.2+Math.min(t,3)*.72, 0,RY+1.3,2.94]}];
 let introI=-1, introT=0;
-const YELL={wide:[[3320,'zh'],[5200,'en']],tall:[[3320,'zh'],[4800,'en']]}[shape];   // the filmed sofa scene: she shouts it twice, once in each language (ms into the clip, see cutscenes/glare.py)
+const YELL={wide:[[3380,'zh'],[4580,'en']],tall:[[3380,'zh'],[5500,'en']]}[shape];   // the filmed sofa scene: she shouts it twice, once in each language (ms into the clip, see cutscenes/glare.py)
 function introShot(i){ introI=i; introT=0; const film=i===1&&filmed('sofa')&&CINE.sofa&&CLIP.sofa, tk=i===1&&!film&&CINE.sofa&&talkReady('sofa',0), ownLine=['别碰我的将军!','Hands off my General!']; cine(['drama','sofa','enough'][i],null,tk,l=>say(roomE,ownLine,'hero',l));
   if(film){ const yell=()=>{ cineSay=null; const at=$('cineVid').currentTime*1000; for(const [ms,l] of YELL) setTimeout(()=>{ if(state==='intro'&&introI===1) speak(ownLine,'hero',null,l); },Math.max(0,ms-at)); }; cineSay=yell; setTimeout(()=>{ if(cineSay===yell) yell(); },1500); }
   const s=INTRO[i]; $('inZh').textContent=s.zh; $('inName').textContent=s.name; $('inTag').textContent=s.tag; const c=$('intro').querySelector('.card'); c.style.animation='none'; void c.offsetWidth; c.style.animation='';
@@ -1846,7 +1846,7 @@ function update(dt,playing){
   if(state==='intro'&&introI>=0){ introT+=dt; const s=INTRO[introI]; dbgCam=s.cam(introT); player.ph+=dt*11;
     { const q=((clock%9)/3)|0, t=clock%3, c=q===0?[hx+1.7-t*.2,1.5,5.6, hx,2.1,0]:q===1?[player.x-2.0,1.25,player.z-2.7+t*.2, (hx+player.x)/2,1.5,.3]:[hx-5.2+t*.3,1.9,2.2, hx,1.6,.4]; tvCam.position.set(c[0],c[1],c[2]); tvCam.lookAt(c[3],c[4],c[5]); }
     for(const r of rivals) if(r.state==='run'){ r.z-=dt*.5; r.ph+=dt*8; }
-    if(introT>(introI===2&&filmed('enough')&&CLIP.enough?4.8:introI===1&&filmed('sofa')&&CLIP.sofa?(shape==='wide'?7.1:6.3):s.dur)){ if(introI<2) introShot(introI+1); else endIntro(); } }
+    if(introT>(introI===2&&filmed('enough')&&CLIP.enough?4.8:introI===1&&filmed('sofa')&&CLIP.sofa?(shape==='wide'?6.3:6.8):s.dur)){ if(introI<2) introShot(introI+1); else endIntro(); } }
   if(dbgCam){ camera.position.set(dbgCam[0],dbgCam[1],dbgCam[2]); camera.lookAt(dbgCam[3],dbgCam[4],dbgCam[5]); }
   sky.position.copy(camera.position); mtn.position.x=camera.position.x*.9;
 }
