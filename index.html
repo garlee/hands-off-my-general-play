@@ -1180,6 +1180,7 @@ function loadClips(){
     const C=window.OfflineAudioContext||window.webkitOfflineAudioContext; let dc=null; if(C){ try{ dc=new C(1,1,24000); }catch(e){ try{ dc=new C(1,1,44100); }catch(e2){} } } dc=dc||AC; if(!dc){ voiceBusy=false; return; }
     const p=dc.decodeAudioData(u.buffer,b=>{ voiceBuf=b; },()=>{ voiceBusy=false; }); if(p&&p.catch) p.catch(()=>{ voiceBusy=false; }); }catch(e){ voiceBusy=false; }
 }
+if(window.OfflineAudioContext||window.webkitOfflineAudioContext) setTimeout(loadClips,200);   // decode the voices while the title is up: started on the Start tap, a phone could still be decoding when the first intro line is due
 function tone(f,dur,type='sine',vol=.2,to=null,delay=0){
   if(!AC||!soundOn) return; try{ const t=AC.currentTime+delay, o=AC.createOscillator(), g=AC.createGain(); o.type=type; o.frequency.setValueAtTime(f,t);
     if(to) o.frequency.exponentialRampToValueAtTime(to,t+dur); g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.012); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
@@ -1299,6 +1300,11 @@ function playTrack(i){
   else if(!trk.loading[i]){ trk.loading[i]=true; fetch('m'+i+'.mp3').then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(b=>new Promise((res,rej)=>AC.decodeAudioData(b,res,rej)))
     .then(buf=>{ trk.loading[i]=false; for(const k in trk.buf) if(+k!==trk.want) delete trk.buf[k]; trk.buf[i]=buf; go(buf); }).catch(()=>{ trk.loading[i]=false; trk.fail=true; trk.want=-1; }); }
 }
+function prefetchTrack(i){
+  if(trk.fail||!AC||trk.buf[i]||trk.loading[i]) return; trk.loading[i]=true;
+  fetch('m'+i+'.mp3').then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(b=>new Promise((res,rej)=>AC.decodeAudioData(b,res,rej)))
+    .then(buf=>{ trk.loading[i]=false; trk.buf[i]=buf; if(trk.want===i&&!trk.src){ trk.want=-2; playTrack(i); } }).catch(()=>{ trk.loading[i]=false; });
+}
 function music(){
   rainSound(!!AC&&soundOn&&state==='play'&&wx==='rain');
   const mode=(state==='play'||state==='pause')?1:state==='fail'?2:(state==='finale'||state==='clear')?3:(state==='title'||state==='intro')?4:0;
@@ -1317,12 +1323,14 @@ function music(){
 let voices=[];
 function loadVoices(){ try{ voices=window.speechSynthesis.getVoices()||[]; }catch(e){} }
 if('speechSynthesis' in window){ loadVoices(); try{ window.speechSynthesis.onvoiceschanged=loadVoices; }catch(e){} }
+let lastNarr=null;
+function duckNarr(){ if(!lastNarr||!AC) return; try{ const g=lastNarr.gain, t=AC.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value,t); g.linearRampToValueAtTime(.3,t+.12); }catch(e){} }
 function speak(pair,who,ent,lang){
   if(!voiceOn||!soundOn) return;
   if(voiceBuf&&AC){ const V=window.VOICES.clips, zf=lang?lang==='zh':Math.random()<.5, list=V[who+'|'+(zf?'zh':'en')+'|'+pair[0]]||V[who+'|'+(zf?'en':'zh')+'|'+pair[0]]; if(!list) return;
     const c=pick(list); try{ const src=AC.createBufferSource(), g=AC.createGain(); src.buffer=voiceBuf; src.playbackRate.value=who==='rival'?rand(.97,1.09):who==='boss'?.94:1; g.gain.value=who==='rival'?.75:who==='hero'?1.1:1;
       let node=g; if(AC.createStereoPanner&&ent){ const pn=AC.createStereoPanner(), sp=scr(ent.x,1.5,ent.z); pn.pan.value=clamp((sp.x/W-.5)*1.4,-.8,.8); g.connect(pn); node=pn; }
-      src.connect(g); node.connect(voiceBus); src.start(0,Math.max(0,c[0]-.03),c[1]+.09); if(who==='hero') heroTalk=c[1]; else if(who==='rider') riderTalk=c[1]; }catch(e){} return; }
+      src.connect(g); node.connect(voiceBus); src.start(0,Math.max(0,c[0]-.03),c[1]+.09); if(who==='narr') lastNarr=g; if(who==='hero') heroTalk=c[1]; else if(who==='rider') riderTalk=c[1]; }catch(e){} return; }
   if(who==='narr'||!('speechSynthesis' in window)) return;
   try{ const ss=window.speechSynthesis; if(ss.speaking||ss.pending||clock-lastSpeak<1.3) return; lastSpeak=clock;
     const zhV=voices.find(v=>/^zh/i.test(v.lang)), useZh=zhV&&Math.random()<.5;
@@ -1586,9 +1594,10 @@ const INTRO=[
 let introI=-1, introT=0;
 const YELL={wide:[[3380,'zh'],[4580,'en']],tall:[[3380,'zh'],[5500,'en']]}[shape];   // the filmed sofa scene: she shouts it twice, once in each language (ms into the clip, see cutscenes/glare.py)
 function introShot(i){ introI=i; introT=0; const film=i===1&&filmed('sofa')&&CINE.sofa&&CLIP.sofa, tk=i===1&&!film&&CINE.sofa&&talkReady('sofa',0), ownLine=['别碰我的将军!','Hands off my General!']; cine(['drama','sofa','enough'][i],null,tk,l=>say(roomE,ownLine,'hero',l));
-  if(film){ const yell=()=>{ cineSay=null; const at=$('cineVid').currentTime*1000; for(const [ms,l] of YELL) setTimeout(()=>{ if(state==='intro'&&introI===1) speak(ownLine,'hero',null,l); },Math.max(0,ms-at)); }; cineSay=yell; setTimeout(()=>{ if(cineSay===yell) yell(); },1500); }
+  if(film){ const yell=()=>{ cineSay=null; const at=$('cineVid').currentTime*1000; for(const [ms,l] of YELL) setTimeout(()=>{ if(state==='intro'&&introI===1){ duckNarr(); speak(ownLine,'hero',null,l); } },Math.max(0,ms-at)); }; cineSay=yell; setTimeout(()=>{ if(cineSay===yell) yell(); },1500); }
   const s=INTRO[i]; $('inZh').textContent=s.zh; $('inName').textContent=s.name; $('inTag').textContent=s.tag; const c=$('intro').querySelector('.card'); c.style.animation='none'; void c.offsetWidth; c.style.animation='';
-  { const pr=LN.narr.intro[s.line]; let n=0; const go=()=>{ if(state!=='intro'||introI!==i) return; if(voiceBuf&&AC) speak(pr,'narr'); else if(n++<8) setTimeout(go,250); }; go(); } if(i===0) sfx.clear();
+  { const pr=LN.narr.intro[s.line]; let n=0; const go=()=>{ if(state!=='intro'||introI!==i) return; if(voiceBuf&&AC) speak(pr,'narr'); else if(n++<12) setTimeout(go,100); }; go(); } if(i===0) sfx.clear();
+  if(i===0) prefetchTrack(0);
   if(i===1&&!tk&&!film) setTimeout(()=>{ if(state==='intro'&&introI===1) say(roomE,ownLine,'hero'); },1500);
   if(i!==1){ let k=0; for(const r of rivals.slice()) killRival(r); for(const t of ['maiden','dancer','noble','runner']){ const r=spawnRival(t,k%2?1:-1,5+k*1.2); if(r){ r.born=1; r.x=r.side*(2.4+k*.5); } k++; } } }
 function startIntro(){ if(!roomG) buildRoom(); roomView=true; state='intro'; showPanel(null); CFG=cfg(1); level=1; clearEntities(); player.x=1.9; player.z=-2.2; player.yaw=0; player.vx=player.vz=0; lookYaw=0; lookHold=6; lookT=6; $('intro').hidden=false; introShot(0); }
@@ -2004,7 +2013,7 @@ resize(); syncToggles(); CFG=cfg(1); bestLine();
   catch(e){ console.error(e); showPanel('p-error'); return; }
   loadClips(); sb.disabled=false; bestLine(); camera.position.copy(camPos); update(.016,false); last=performance.now(); ready=true; requestAnimationFrame(frame); })();
 
-window.__g={get ready(){return ready;},get voiceReady(){return !!voiceBuf;},riderSay(p){ for(let i=bubbles.length;i--;) if(bubbles[i].who==='rider') bubbles.splice(i,1); return riderSay({love:L_RIDER_LOVE,idle:L_RIDER,gift:L_RIDER_GIFT}[p])[1]; },talkReady(k){ return !!(talkReady('home-gar',k)&&talkReady('home-victoria',k)); },get quality(){return quality;},get mus(){return mus.i;},get feel(){ return {combo,mult:comboMult(),chains:chainCount,dashHits,dashN,slowmo:+slowmo.toFixed(2),dashT:player.dashT}; },set combo(v){ combo=v; comboT=6; },giveDash(){ dashN=2; },dash(){ doDash(); },get legs(){ return ['thighL','thighR','shinL','footL'].map(k=>[hero.b[k].rotation.y,hero.b[k].rotation.z].map(v=>+v.toFixed(2))); },get segs(){ const o=[]; for(const k of ['-1','1']) for(const q of segs[k]) if(q.kind) o.push([+k,q.kind.trim(),+q.g.position.z.toFixed(1),q.len]); return o; },get ryaw(){return riderP.yaw;},get fint(){return fin?fin.t:-1;},get trk(){ return {want:trk.want,playing:!!trk.src,fail:trk.fail}; },get expr(){ return [hero.head&&Array.from(hero.head.morphTargetInfluences),riderP.head&&Array.from(riderP.head.morphTargetInfluences)]; },get state(){return state;},fail(){ failLevel(); },get audio(){ return {ac:AC?AC.state:'none',silent:silentEl?!silentEl.paused:null,soundOn,voiceOn,mus:!!musBus}; },finish(){ finishLevel(); },lookBack(){ lookYaw=2.4; lookHold=9; lookT=9; },look(y){ lookYaw=y; lookHold=9; lookT=9; },get voice(){ return !!voiceBuf; },initAudio,say,cam(a){ dbgCam=a; },get tris(){ return {hero:hero.tris+' ('+hero.mesh.geometry.userData.parts+')',horse:horse.tris+' ('+horse.mesh.geometry.userData.parts+')',rider:riderP.tris+' ('+riderP.mesh.geometry.userData.parts+')',maidenParts:rivalGeo.maiden.base.userData.parts,rivals:Object.keys(rivalGeo).map(k=>k+':'+rivalGeo[k].base.userData.tris).join(' ')}; },get state(){return state;},get level(){return level;},get attention(){return attention;},get score(){return score;},rivals,start(n){ score=0; roarCharge=0; startLevel(n||1,true); },setRoar(v){ roarCharge=v; },spawnItem,spawnRival,keys,player,gifts,items,step(n,dt){ for(let i=0;i<n;i++){ if(state==='play') update(dt||.033,true); else update(dt||.033,false); } hud(); },get info(){ return {calls:renderer.info.render.calls,tris:renderer.info.render.triangles,timeLeft,shoved,roar:roarCharge}; }};
+window.__g={get ready(){return ready;},get voiceReady(){return !!voiceBuf;},riderSay(p){ for(let i=bubbles.length;i--;) if(bubbles[i].who==='rider') bubbles.splice(i,1); return riderSay({love:L_RIDER_LOVE,idle:L_RIDER,gift:L_RIDER_GIFT}[p])[1]; },talkReady(k){ return !!(talkReady('home-gar',k)&&talkReady('home-victoria',k)); },get quality(){return quality;},get mus(){return mus.i;},get feel(){ return {combo,mult:comboMult(),chains:chainCount,dashHits,dashN,slowmo:+slowmo.toFixed(2),dashT:player.dashT}; },set combo(v){ combo=v; comboT=6; },giveDash(){ dashN=2; },dash(){ doDash(); },get legs(){ return ['thighL','thighR','shinL','footL'].map(k=>[hero.b[k].rotation.y,hero.b[k].rotation.z].map(v=>+v.toFixed(2))); },get segs(){ const o=[]; for(const k of ['-1','1']) for(const q of segs[k]) if(q.kind) o.push([+k,q.kind.trim(),+q.g.position.z.toFixed(1),q.len]); return o; },get ryaw(){return riderP.yaw;},get fint(){return fin?fin.t:-1;},get trk(){ return {want:trk.want,playing:!!trk.src,fail:trk.fail,loaded:Object.keys(trk.buf).map(Number)}; },get expr(){ return [hero.head&&Array.from(hero.head.morphTargetInfluences),riderP.head&&Array.from(riderP.head.morphTargetInfluences)]; },get state(){return state;},fail(){ failLevel(); },get audio(){ return {ac:AC?AC.state:'none',silent:silentEl?!silentEl.paused:null,soundOn,voiceOn,mus:!!musBus}; },finish(){ finishLevel(); },lookBack(){ lookYaw=2.4; lookHold=9; lookT=9; },look(y){ lookYaw=y; lookHold=9; lookT=9; },get voice(){ return !!voiceBuf; },initAudio,say,cam(a){ dbgCam=a; },get tris(){ return {hero:hero.tris+' ('+hero.mesh.geometry.userData.parts+')',horse:horse.tris+' ('+horse.mesh.geometry.userData.parts+')',rider:riderP.tris+' ('+riderP.mesh.geometry.userData.parts+')',maidenParts:rivalGeo.maiden.base.userData.parts,rivals:Object.keys(rivalGeo).map(k=>k+':'+rivalGeo[k].base.userData.tris).join(' ')}; },get state(){return state;},get level(){return level;},get attention(){return attention;},get score(){return score;},rivals,start(n){ score=0; roarCharge=0; startLevel(n||1,true); },setRoar(v){ roarCharge=v; },spawnItem,spawnRival,keys,player,gifts,items,step(n,dt){ for(let i=0;i<n;i++){ if(state==='play') update(dt||.033,true); else update(dt||.033,false); } hud(); },get info(){ return {calls:renderer.info.render.calls,tris:renderer.info.render.triangles,timeLeft,shoved,roar:roarCharge}; }};
 })();
 </script>
 </body>
